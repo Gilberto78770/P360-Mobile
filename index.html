@@ -159,6 +159,7 @@ input, select, textarea {
 .total-attente small { display: block; margin-top: 5px; font-weight: normal; }
 .case-ticket { display: flex; align-items: center; gap: 10px; margin: 17px 0 12px; cursor: pointer; }
 .case-ticket input[type="checkbox"] { width: 19px; height: 19px; margin: 0; padding: 0; flex: 0 0 19px; accent-color: #254c83; }
+select option:disabled { color: #999; }
 </style>
 
 <link rel="manifest" href="./manifest.json">
@@ -347,13 +348,15 @@ input, select, textarea {
       placeholder="Ex. Courses" required>
 
     <label for="paiement">Mode de paiement</label>
-    <select id="paiement">
-      <option>Carte Bancaire</option>
+    <select id="paiement" required>
+      <option value="" disabled>Choisir un mode de paiement</option>
+      <option selected>Carte Bancaire</option>
       <option>Espèces</option>
       <option>Virement</option>
       <option>Prélèvement</option>
       <option>Chèque</option>
     </select>
+    <small id="aideCB" aria-live="polite"></small>
 
     <label for="payePar">Payé par</label>
    <select id="payePar">
@@ -708,7 +711,32 @@ function reinitialiserAjustementCompte() {
 function adapterPayeurAuCompte() {
   if ($("compte").value === "Joint") $("payePar").value = "Nous 2";
 }
-$("compte").addEventListener("change", adapterPayeurAuCompte);
+// Comptes disposant actuellement d'une carte bancaire.
+// Pour activer une nouvelle CB, ajouter ici le nom exact du compte.
+const COMPTES_AVEC_CB = new Set(["Joint", "Oney", "Espagne"]);
+
+function actualiserCompatibiliteCB() {
+  const compte = $("compte");
+  const paiement = $("paiement");
+  const cb = Array.from(paiement.options).find(o => o.value === "Carte Bancaire");
+  const autorise = COMPTES_AVEC_CB.has(compte.value);
+  // Ne jamais changer automatiquement le compte choisi.
+  if (!autorise && paiement.value === "Carte Bancaire") paiement.value = "";
+  cb.disabled = !autorise;
+  const carte = paiement.value === "Carte Bancaire";
+  for (const option of compte.options) {
+    option.disabled = carte && !COMPTES_AVEC_CB.has(option.value);
+  }
+  $("aideCB").textContent = carte
+    ? "CB disponible uniquement sur les comptes autorisés. Change le mode de paiement pour accéder aux autres comptes."
+    : !autorise ? "Ce compte ne dispose pas de carte bancaire." : "";
+}
+
+$("compte").addEventListener("change", () => {
+  adapterPayeurAuCompte();
+  actualiserCompatibiliteCB();
+});
+$("paiement").addEventListener("change", actualiserCompatibiliteCB);
 
 function lireSynchronisation() {
   try { return JSON.parse(localStorage.getItem(CLE_SYNC)) || null; }
@@ -903,6 +931,7 @@ function afficher(page) {
     $("compte").value =
       localStorage.getItem("p360_dernier_compte") || "Courant";
   }
+  actualiserCompatibiliteCB();
 }
    
   
@@ -1170,6 +1199,13 @@ function calculerCBEspagne() {
 $("formulaire").addEventListener("submit", evenement => {
   evenement.preventDefault();
 
+
+  if (!$("paiement").value ||
+      ($("paiement").value === "Carte Bancaire" && !COMPTES_AVEC_CB.has($("compte").value))) {
+    alert("Choisis un mode de paiement compatible avec le compte.");
+    actualiserCompatibiliteCB();
+    return;
+  }
 
   const montant = Number($("montant").value);
 
